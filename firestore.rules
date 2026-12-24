@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data, ownerUid) {
+      return data.userId is string &&
+        data.userId == ownerUid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 60 &&
+        isValidOptionalString(data, 'email', 120) &&
+        isValidOptionalString(data, 'photoUrl', 500) &&
+        isValidOptionalString(data, 'callHandle', 40) &&
+        data.callTonesEnabled is bool &&
+        data.themeMode is string &&
+        data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        data.discoverable is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDirectoryEntry(data, ownerUid) {
+      return data.userId is string &&
+        data.userId == ownerUid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 60 &&
+        isValidOptionalString(data, 'callHandle', 40) &&
+        isValidOptionalString(data, 'photoUrl', 500) &&
+        data.discoverable is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidContact(data) {
+      return data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 60 &&
+        isValidOptionalString(data, 'phone', 30) &&
+        isValidOptionalString(data, 'handle', 50) &&
+        isValidOptionalString(data, 'linkedUserId', 128) &&
+        data.avatarColor is int &&
+        data.favorite is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCallLog(data) {
+      return data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        isValidOptionalString(data, 'phone', 30) &&
+        isValidOptionalString(data, 'peerUserId', 128) &&
+        isValidOptionalString(data, 'roomCode', 40) &&
+        data.avatarColor is int &&
+        data.callType is string &&
+        data.callType in ['VOICE', 'VIDEO'] &&
+        data.direction is string &&
+        data.direction in ['OUTGOING', 'INCOMING', 'MISSED'] &&
+        data.durationSeconds is int &&
+        data.durationSeconds >= 0 &&
+        data.durationSeconds <= 86400 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCallSession(data) {
+      return data.callerId is string &&
+        data.callerId.size() >= 1 &&
+        data.callerId.size() <= 128 &&
+        data.calleeId is string &&
+        data.calleeId.size() <= 128 &&
+        data.callerName is string &&
+        data.callerName.size() >= 1 &&
+        data.callerName.size() <= 60 &&
+        data.calleeName is string &&
+        data.calleeName.size() >= 1 &&
+        data.calleeName.size() <= 60 &&
+        data.callType is string &&
+        data.callType in ['VOICE', 'VIDEO'] &&
+        data.status is string &&
+        data.status in ['RINGING', 'ACCEPTED', 'REJECTED', 'ENDED', 'MISSED'] &&
+        data.roomCode is string &&
+        data.roomCode.size() >= 1 &&
+        data.roomCode.size() <= 40 &&
+        data.participantIds is list &&
+        data.participantIds.size() >= 1 &&
+        data.participantIds.size() <= 2 &&
+        data.participantIds[0] is string &&
+        data.callerId in data.participantIds &&
+        (data.calleeId == '' || data.calleeId in data.participantIds) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isParticipant(data) {
+      return isSignedIn() && request.auth.uid in data.participantIds;
+    }
+
+    // --- /users/{userId} (Private profile & preferences, PII isolated) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'callTonesEnabled', 'themeMode', 'discoverable', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'callHandle', 'callTonesEnabled', 'themeMode', 'discoverable', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'callHandle', 'callTonesEnabled', 'themeMode', 'discoverable', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/contacts/{contactId} ---
+      match /contacts/{contactId} {
+        allow get: if isOwner(userId) && isValidId(contactId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(contactId) &&
+          incoming().keys().hasAll(['name', 'avatarColor', 'favorite', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['name', 'phone', 'handle', 'linkedUserId', 'avatarColor', 'favorite', 'createdAt', 'updatedAt']) &&
+          isValidContact(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(contactId) &&
+          isValidContact(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'handle', 'linkedUserId', 'avatarColor', 'favorite', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(contactId);
+      }
+
+      // --- /users/{userId}/call_logs/{logId} ---
+      match /call_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(logId) &&
+          incoming().keys().hasAll(['displayName', 'avatarColor', 'callType', 'direction', 'durationSeconds', 'createdAt']) &&
+          incoming().keys().hasOnly(['displayName', 'phone', 'peerUserId', 'avatarColor', 'callType', 'direction', 'durationSeconds', 'roomCode', 'createdAt']) &&
+          isValidCallLog(incoming());
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+
+    // --- /directory/{userId} (Opt-in non-PII calling directory) ---
+    match /directory/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (existing().discoverable == true || isOwner(userId));
+      allow list: if isSignedIn() && resource.data.discoverable == true;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'discoverable', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'callHandle', 'photoUrl', 'discoverable', 'createdAt', 'updatedAt']) &&
+        isValidDirectoryEntry(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidDirectoryEntry(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'callHandle', 'photoUrl', 'discoverable', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- /calls/{callId} (Real-time voice/video call signaling) ---
+    match /calls/{callId} {
+      allow get: if isValidId(callId) && isParticipant(existing());
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+      allow create: if isSignedIn() &&
+        isValidId(callId) &&
+        incoming().keys().hasAll(['callerId', 'calleeId', 'callerName', 'calleeName', 'callType', 'status', 'roomCode', 'participantIds', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['callerId', 'calleeId', 'callerName', 'calleeName', 'callType', 'status', 'roomCode', 'participantIds', 'createdAt', 'updatedAt']) &&
+        incoming().callerId == request.auth.uid &&
+        incoming().status == 'RINGING' &&
+        isValidCallSession(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(callId) &&
+        isValidCallSession(incoming()) &&
+        isParticipant(existing()) &&
+        !(existing().status in ['ENDED', 'REJECTED', 'MISSED']) &&
+        incoming().callerId == existing().callerId &&
+        incoming().calleeId == existing().calleeId &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Callee accepts or rejects a ringing call
+          (
+            request.auth.uid == existing().calleeId &&
+            existing().status == 'RINGING' &&
+            incoming().status in ['ACCEPTED', 'REJECTED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 2: Caller marks unanswered ringing call as missed
+          (
+            request.auth.uid == existing().callerId &&
+            existing().status == 'RINGING' &&
+            incoming().status == 'MISSED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 3: Solo room or accepted call — participant ends call
+          (
+            incoming().status == 'ENDED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 4: Switch between VOICE and VIDEO during active/ringing session
+          (
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['callType', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(callId) && isParticipant(existing());
+    }
+  }
+}

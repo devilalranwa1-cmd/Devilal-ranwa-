@@ -1,0 +1,6 @@
+{
+  "name": "Varta",
+  "description": "Real-time voice and video calling app with contacts, call history, and live WebRTC calls powered by Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

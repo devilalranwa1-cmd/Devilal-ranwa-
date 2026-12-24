@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user account profile and preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User's chosen display name." },
+        "email": { "type": "string", "description": "Private Google account email address." },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "callHandle": { "type": "string", "description": "Optional short handle for callers." },
+        "callTonesEnabled": { "type": "boolean", "description": "Play DTMF and call chimes." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "discoverable": { "type": "boolean", "description": "Whether other signed-in users can discover this account in directory." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "callTonesEnabled", "themeMode", "discoverable", "createdAt", "updatedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Non-PII public calling directory profile visible to signed-in users when discoverable is true.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Public caller display name." },
+        "callHandle": { "type": "string", "description": "Optional caller handle." },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "discoverable": { "type": "boolean", "description": "Opt-in directory visibility flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "displayName", "discoverable", "createdAt", "updatedAt"]
+    },
+    "Contact": {
+      "title": "Contact",
+      "description": "Private saved contact owned by a user.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Contact display name." },
+        "phone": { "type": "string", "description": "Optional phone number." },
+        "handle": { "type": "string", "description": "Optional call handle or note." },
+        "linkedUserId": { "type": "string", "description": "Optional UID of a Varta user in directory." },
+        "avatarColor": { "type": "integer", "description": "ARGB swatch color integer." },
+        "favorite": { "type": "boolean", "description": "Whether pinned to favorites." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["name", "avatarColor", "favorite", "createdAt", "updatedAt"]
+    },
+    "CallLog": {
+      "title": "CallLog",
+      "description": "Private call history entry owned by a user.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "Peer or room display label." },
+        "phone": { "type": "string", "description": "Optional phone number." },
+        "peerUserId": { "type": "string", "description": "Optional peer UID." },
+        "avatarColor": { "type": "integer", "description": "ARGB swatch color integer." },
+        "callType": { "type": "string", "enum": ["VOICE", "VIDEO"] },
+        "direction": { "type": "string", "enum": ["OUTGOING", "INCOMING", "MISSED"] },
+        "durationSeconds": { "type": "integer", "description": "Call duration in seconds." },
+        "roomCode": { "type": "string", "description": "Optional call room code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["displayName", "avatarColor", "callType", "direction", "durationSeconds", "createdAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Real-time voice or video call signaling document scoped to caller and callee.",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string", "description": "UID of the user placing the call." },
+        "calleeId": { "type": "string", "description": "UID of the recipient or empty string for solo room." },
+        "callerName": { "type": "string", "description": "Caller display name." },
+        "calleeName": { "type": "string", "description": "Callee or room display name." },
+        "callType": { "type": "string", "enum": ["VOICE", "VIDEO"] },
+        "status": { "type": "string", "enum": ["RINGING", "ACCEPTED", "REJECTED", "ENDED", "MISSED"] },
+        "roomCode": { "type": "string", "description": "Unique room code identifier." },
+        "participantIds": { "type": "array", "description": "Bounded list of 1-2 participant UIDs for list query isolation." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["callerId", "calleeId", "callerName", "calleeName", "callType", "status", "roomCode", "participantIds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and preferences."
+    },
+    "/directory/{userId}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Opt-in non-PII user directory for placing live cloud calls."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/Contact" },
+      "description": "Private per-user contacts subcollection."
+    },
+    "/users/{userId}/call_logs/{logId}": {
+      "schema": { "$ref": "#/entities/CallLog" },
+      "description": "Private per-user call history subcollection."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Real-time voice/video call signaling sessions scoped to participants."
+    }
+  }
+}
